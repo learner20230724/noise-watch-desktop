@@ -29,6 +29,7 @@ export function defaultSettings(): MonitoringSettings {
     alertAudioName: '',
     alertAudioPath: '',
     alertVolumePercent: 100,
+    recordAlerts: false,
     language: 'zh',
     frequencyBands: ['low'],
     threshold: -35,

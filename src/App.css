@@ -405,3 +405,24 @@
     grid-template-columns: 1fr;
   }
 }
+
+.recordingControls, .clipActions, .recordingControls label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.recordingControls label { cursor: pointer; }
+.clipActions { margin-left: 8px; vertical-align: middle; }
+.clipActions audio { width: 240px; height: 30px; }
+.clipError { color: #a72230; }
+.clipLink {
+  background: transparent;
+  padding: 0;
+  border: 0;
+  font-size: 12px;
+  color: #155a9d;
+  cursor: pointer;
+}
+.clipLink:hover { text-decoration: underline; }
+.clipLink:disabled { color: var(--text); cursor: default; text-decoration: none; }

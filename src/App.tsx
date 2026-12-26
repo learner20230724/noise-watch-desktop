@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
+import { useRecordings } from './useRecordings'
+import { ClipActions, RecordingControls } from './components/RecordingControls'
 import {
   bandToPercent,
   calculateBandLevels,
@@ -45,6 +47,9 @@ function App() {
   const [devices, setDevices] = useState<DeviceOption[]>(fallbackDevices)
   const [stats, setStats] = useState<MonitoringStats>(() => createInitialStats('zh'))
   const [logs, setLogs] = useState<EventLog[]>([])
+  const recordings = useRecordings(settings, setLogs)
+  const { stopRecorder } = recordings
+  const monitoringSession = useRef(0)
   const [isMonitoring, setIsMonitoring] = useState(false)
   const [lastJsonPath, setLastJsonPath] = useState('')
   const [lastCsvPath, setLastCsvPath] = useState('')
@@ -344,6 +349,7 @@ function App() {
   }
 
   function stopCurrentAlertPlayback() {
+    recordings.cancelPlayback()
     const audio = alertAudioRef.current
     if (audio) {
       audio.pause()
@@ -433,6 +439,8 @@ function App() {
   }, [clearAlertAudio])
 
   const stopMonitoring = useCallback(() => {
+    monitoringSession.current += 1
+    stopRecorder()
     setIsMonitoring(false)
     resetWaveformHistory()
 
@@ -464,7 +472,7 @@ function App() {
     impactTimesRef.current = []
     lastAboveThresholdRef.current = false
     startTimeRef.current = null
-  }, [resetWaveformHistory])
+  }, [resetWaveformHistory, stopRecorder])
 
   useEffect(() => {
     return () => {
@@ -508,6 +516,7 @@ function App() {
 
   async function startMonitoring() {
     stopMonitoring()
+    const session = monitoringSession.current
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -516,10 +525,17 @@ function App() {
           : true,
       })
 
+      if (session !== monitoringSession.current) {
+        stream.getTracks().forEach(track => track.stop())
+        return
+      }
+      streamRef.current = stream
       const audioContext = new AudioContext()
+      audioContextRef.current = audioContext
       if (audioContext.state === 'suspended') {
         await audioContext.resume()
       }
+      if (session !== monitoringSession.current) return
       const analyser = audioContext.createAnalyser()
       analyser.fftSize = 2048
       analyser.smoothingTimeConstant = 0.15
@@ -529,10 +545,10 @@ function App() {
       const source = audioContext.createMediaStreamSource(stream)
       source.connect(analyser)
 
-      streamRef.current = stream
-      audioContextRef.current = audioContext
       analyserRef.current = analyser
       sourceRef.current = source
+      await recordings.prepareRecorder(source, settingsRef.current)
+      if (session !== monitoringSession.current) return
       impactTimesRef.current = []
       lastAboveThresholdRef.current = false
       cooldownUntilRef.current = 0
@@ -586,21 +602,24 @@ function App() {
 
             if (triggered) {
               cooldownUntilRef.current = now + currentSettings.cooldownSeconds * 1000
+              const spanMs = now - impactTimesRef.current[0]
               impactTimesRef.current = []
-              void playAlertAudio().catch(async () => {
-                await invalidateAlertAudio()
-                pushLog(
-                  createLogEvent({
-                    band: currentSettings.frequencyBands.join('+'),
-                    peakDb: levels.peak,
-                    selectedBandDb: selectedDb,
-                    threshold: currentSettings.threshold,
-                    impactCount,
-                    triggered: false,
-                    messageZh: '提醒音播放失败，请检查系统播放权限或重新选择音频文件。',
-                    messageEn: 'Alert audio playback failed. Check system playback permission or reselect the audio file.',
-                  }),
-                )
+              recordings.handleAlert(log, spanMs, () => {
+                void playAlertAudio().catch(async () => {
+                  await invalidateAlertAudio()
+                  pushLog(
+                    createLogEvent({
+                      band: currentSettings.frequencyBands.join('+'),
+                      peakDb: levels.peak,
+                      selectedBandDb: selectedDb,
+                      threshold: currentSettings.threshold,
+                      impactCount,
+                      triggered: false,
+                      messageZh: '提醒音播放失败，请检查系统播放权限或重新选择音频文件。',
+                      messageEn: 'Alert audio playback failed. Check system playback permission or reselect the audio file.',
+                    }),
+                  )
+                })
               })
               setStats((prev) => ({
                 ...prev,
@@ -638,7 +657,8 @@ function App() {
 
       frameRef.current = requestAnimationFrame(tick)
     } catch (error) {
-      setIsMonitoring(false)
+      if (session !== monitoringSession.current) return
+      stopMonitoring()
       pushLog(
         createLogEvent({
           band: settingsRef.current.frequencyBands.join('+'),
@@ -690,7 +710,15 @@ function App() {
       </header>
 
       <main className="contentGrid">
-        <SectionCard title={copy.deviceSettings}>
+        <SectionCard title={copy.deviceSettings} right={window.desktopAPI?.saveClip && (
+          <RecordingControls
+            copy={copy}
+            state={recordings}
+            enabled={settings.recordAlerts}
+            listening={isMonitoring}
+            onChange={recordAlerts => setSettings(prev => ({ ...prev, recordAlerts }))}
+          />
+        )}>
           <div className="devicePanel">
             <SelectRow
               label={copy.inputDevice}
@@ -878,7 +906,11 @@ function App() {
                   <span>{new Date(log.timestamp).toLocaleTimeString()}</span>
                   <span>{log.band}</span>
                   <span>{log.selectedBandDb.toFixed(1)}</span>
-                  <span>{settings.language === 'zh' ? log.messageZh : log.messageEn}</span>
+                  <span>
+                    {settings.language === 'zh' ? log.messageZh : log.messageEn}
+                    {log.recording && <ClipActions name={log.recording} copy={copy} listening={isMonitoring} />}
+                    {log.recordingFailed && <span className="clipError">{copy.failed}</span>}
+                  </span>
                 </div>
               ))
             )}
