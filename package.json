@@ -11,6 +11,8 @@
     "dev:vite": "vite --strictPort",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
+    "test": "node --test tests/*.test.mjs",
+    "test:smoke": "npm run build && electron tests/smoke.cjs",
     "preview": "vite preview",
     "pack": "npm run build && electron-builder --dir",
     "dist": "npm run build && electron-builder"

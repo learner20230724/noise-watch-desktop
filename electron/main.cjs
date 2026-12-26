@@ -1,6 +1,7 @@
-const { app, BrowserWindow, ipcMain, dialog, session, systemPreferences } = require('electron')
+const { app, BrowserWindow, ipcMain, dialog, session, systemPreferences, shell } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
+const { saveClip, clipPath } = require('./clips.cjs')
 
 const isDev = !app.isPackaged
 const appTitle = '正反馈楼上楼下好邻居 / Good Neighbor Monitor'
@@ -166,6 +167,26 @@ app.whenReady().then(() => {
   })
   session.defaultSession.setPermissionCheckHandler((_, permission) => permission === 'media')
   void requestMicrophoneAccess().catch((error) => logError(`microphone access: ${error}`))
+
+  const recordings = path.join(app.getPath('userData'), 'recordings')
+  ipcMain.handle('clips:save', (_, pcm, rate, at) => saveClip(recordings, pcm, rate, at))
+  ipcMain.handle('clips:show', async (_, name) => {
+    if (name !== undefined) {
+      const file = clipPath(recordings, name)
+      await fs.promises.access(file)
+      shell.showItemInFolder(file)
+      return
+    }
+    await fs.promises.mkdir(recordings, { recursive: true, mode: 0o700 })
+    const error = await shell.openPath(recordings)
+    if (error) throw new Error(error)
+  })
+  ipcMain.handle('clips:read', async (_, name) => {
+    const file = clipPath(recordings, name)
+    const stat = await fs.promises.lstat(file)
+    if (!stat.isFile() || stat.size > 12 * 192000 * 2 + 44) throw new Error('Invalid clip')
+    return fs.promises.readFile(file)
+  })
 
   ipcMain.handle('app:get-paths', () => {
     const userDataPath = app.getPath('userData')

@@ -11,6 +11,7 @@ export type MonitoringSettings = {
   alertAudioName: string
   alertAudioPath: string
   alertVolumePercent: number
+  recordAlerts: boolean
   language: Language
   frequencyBands: FrequencyBand[]
   threshold: number
@@ -42,6 +43,8 @@ export type EventLog = {
   threshold: number
   impactCount: number
   triggered: boolean
+  recording?: string
+  recordingFailed?: boolean
   messageZh: string
   messageEn: string
 }
@@ -63,6 +66,9 @@ declare global {
   interface Window {
     desktopAPI?: {
       getPaths: () => Promise<AppPaths>
+      saveClip: (pcm: Int16Array, rate: number, at: number) => Promise<string>
+      showClip: (name?: string) => Promise<void>
+      readClip: (name: string) => Promise<Uint8Array<ArrayBuffer>>
       chooseAlertAudio: () => Promise<{ filePath: string; fileName: string; audioUrl: string } | null>
       writeSnapshot: (snapshot: PersistenceSnapshot) => Promise<{ filePath: string }>
       exportCsv: (snapshot: PersistenceSnapshot) => Promise<{ filePath: string }>
